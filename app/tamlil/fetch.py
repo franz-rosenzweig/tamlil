@@ -102,6 +102,13 @@ def video_info(video_id: str) -> dict:
     }
 
 
+def heard(auto: list[str]) -> str | None:
+    """The language YouTube's own speech recognition heard, when it made one track for it ("iw-orig").
+    A dubbed video has one per dub, and then it says nothing."""
+    orig = [c for c in auto if c.endswith("-orig")]
+    return lang_code(orig[0]) if len(orig) == 1 else None
+
+
 def pick_track(lang: str | None, manual: list[str], auto: list[str]):
     """Which caption track to trust, or None to transcribe.
 
@@ -113,18 +120,17 @@ def pick_track(lang: str | None, manual: list[str], auto: list[str]):
         if len(langs) == 1:
             lang = langs.pop()
         else:
-            orig = [c for c in auto if c.endswith("-orig")]
-            if len(orig) == 1:          # a dubbed video has one per dub, and then it says nothing
-                lang = lang_code(orig[0])
+            lang = heard(auto)
     if not lang:
         return None, None
     for c in manual:
         if lang_code(c) == lang and "live_chat" not in c:
             return ("uploader", c), lang
     if lang == "en":
-        for want in ("en-orig", "en"):
-            if want in auto:
-                return ("youtube_auto", want), lang
+        if "en-orig" in auto:
+            return ("youtube_auto", "en-orig"), lang
+        if "en" in auto and not any(c.endswith("-orig") for c in auto):   # beside another -orig it's a translation
+            return ("youtube_auto", "en"), lang
     return None, lang
 
 

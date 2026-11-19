@@ -150,7 +150,7 @@ async function viewVideo(id, params) {
           <dt>Date</dt><dd>${day(v.upload_date)}</dd>
           <dt>Length</dt><dd>${v.duration ? fmt(v.duration * 1000) : ''}</dd>
           <dt>Language</dt><dd>${LANG[v.lang] || v.lang || ''}</dd>
-          <dt>Text</dt><dd><span class="src src-${v.origin}">${ORIGIN[v.origin] || v.state}</span>${v.origin === 'whisper' && v.model ? ` <span class="muted">· ${esc(v.model.includes('ivrit') ? 'ivrit.ai' : v.model)}</span>` : ''}</dd>
+          <dt>Text</dt><dd id="vsrc"><span class="src src-${v.origin}">${ORIGIN[v.origin] || v.state}</span>${v.origin === 'whisper' && v.model ? ` <span class="muted">· ${esc(v.model.includes('ivrit') ? 'ivrit.ai' : v.model)}</span>` : ''}${v.redo ? ' <span class="pill q">Queued</span>' : ''}</dd>
           ${q ? `<dt>Matches</dt><dd>${hitTimes.length}</dd>` : ''}
         </dl>
         <div class="vbtns">
@@ -160,6 +160,7 @@ async function viewVideo(id, params) {
           <button class="btn small" id="share" aria-expanded="false">Share</button>
           <details class="menu"><summary class="btn small">Export</summary><div class="pop">${EXPORTS.map(([f, l]) =>
             `<a href="/api/videos/${esc(id)}/export?format=${f}" download>${l}</a>`).join('')}</div></details>
+          <details class="menu end"><summary class="btn small">Redo</summary><div class="pop"><button type="button" data-redo="he">Whisper · <bdi>עברית</bdi></button><button type="button" data-redo="en">Whisper · English</button></div></details>
         </div>
         <div class="sharebox" id="sharebox" hidden>
           <div class="shareurl"><input type="text" id="share-url" readonly dir="ltr" aria-label="Link"><button class="btn small primary" id="share-copy">Copy</button></div>
@@ -226,6 +227,13 @@ async function viewVideo(id, params) {
   const step = d => { if (!hitTimes.length) return; const n = d > 0 ? (hitTimes.find(x => x > now) ?? hitTimes[0]) : ([...hitTimes].reverse().find(x => x < now) ?? hitTimes.at(-1)); seek(n); };
   if ($('#prev')) { $('#prev').onclick = () => step(-1); $('#next').onclick = () => step(1); }
   $('#find').addEventListener('input', e => lines(e.target.value));
+  $$('[data-redo]').forEach(b => b.onclick = async () => {
+    b.closest('details').open = false;
+    try { await api(`/api/videos/${id}/redo`, {method: 'POST', body: JSON.stringify({lang: b.dataset.redo})}); }
+    catch (err) { toast(err.message); return; }
+    if (!$('#vsrc .pill')) $('#vsrc').insertAdjacentHTML('beforeend', ' <span class="pill q">Queued</span>');
+    toast('Queued');
+  });
   $('#pin').onclick = () => {
     const on = !$('#vview').classList.contains('side');
     $('#vview').classList.toggle('side', on); $('#pin').setAttribute('aria-pressed', String(on));

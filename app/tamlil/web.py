@@ -391,6 +391,21 @@ def retry_video(video_id: str):
     return {"ok": True}
 
 
+class RedoIn(BaseModel):
+    lang: str
+
+
+@app.post("/api/videos/{video_id}/redo")
+def redo_video(video_id: str, body: RedoIn):
+    """Transcribe it again with Whisper in this language, even when it has captions. The old
+    transcript stays searchable until the new one replaces it."""
+    if body.lang not in ("he", "en"):
+        raise HTTPException(400)
+    db().execute("update video set redo=?, attempts=0, retry_at=0, error=null,"
+                 " state=case when state='error' then 'new' else state end where id=?", (body.lang, video_id))
+    return {"ok": True}
+
+
 class PauseIn(BaseModel):
     paused: bool
 

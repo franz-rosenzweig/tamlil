@@ -23,7 +23,7 @@ Then **Add**, and it starts within a few seconds.
 The worker goes through the source newest first, 10 videos at a time, and gets the text of each batch before it lists the next one. That way the newest videos are searchable within minutes, and the rest keep filling in behind them.
 
 - A video with good captions takes a few seconds.
-- A video without them goes through Whisper, which takes about 25 minutes for an hour of Hebrew. See [How it works](how-it-works.md).
+- A video without them goes through Whisper, which takes about half an hour for an hour of Hebrew. See [How it works](how-it-works.md).
 - On a channel, once it reaches 3 videos in a row older than **From**, it stops, since the rest are older still.
 - Live streams, premieres that haven't happened yet, and private, members-only or removed videos are skipped.
 

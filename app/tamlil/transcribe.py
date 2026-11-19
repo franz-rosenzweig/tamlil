@@ -61,10 +61,15 @@ def detect_language(path, audio=None) -> str | None:
 
     if audio is None:
         audio = decode_audio(str(path), sampling_rate=SR)
-    middle = max(0, len(audio) // 2 - 15 * SR)
-    clip = audio[middle : middle + 30 * SR]
-    _, info = _model(config.WHISPER_MODEL).transcribe(clip, language=None, vad_filter=True)
-    return "he" if info.language in ("he", "iw") else info.language
+    # Three half-minutes, at a quarter, half and three quarters of the way: one can be all music.
+    votes: dict[str, float] = {}
+    for at in (0.25, 0.5, 0.75):
+        start = max(0, int(len(audio) * at) - 15 * SR)
+        _, info = _model(config.WHISPER_MODEL).transcribe(audio[start : start + 30 * SR], language=None,
+                                                          vad_filter=True)
+        votes[info.language] = votes.get(info.language, 0) + (info.language_probability or 0)
+    heard = max(votes, key=votes.get)
+    return "he" if heard in ("he", "iw") else heard
 
 
 def transcribe(path, lang: str | None, prompt: str = "", progress=None):

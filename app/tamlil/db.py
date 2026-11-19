@@ -108,6 +108,11 @@ def connect() -> sqlite3.Connection:
             db.execute("alter table source add column paused integer default 0")
         except sqlite3.OperationalError:           # the web and the worker start together
             pass
+    if "redo" not in {r["name"] for r in db.execute("pragma table_info(video)")}:
+        try:                                       # 'he' or 'en': transcribe it again with Whisper
+            db.execute("alter table video add column redo text")
+        except sqlite3.OperationalError:
+            pass
     return db
 
 

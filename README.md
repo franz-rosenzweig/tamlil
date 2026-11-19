@@ -67,7 +67,7 @@ docker exec tamlil-web python -m tamlil.accounts allow you@example.com --quiet
 
 On the same machine it's open with no sign-in. To open it from anywhere, put it behind a tunnel or a proxy and give it a mail server for the codes. All of that is in [Developing and running it](docs/DEVELOPING.md).
 
-Whisper runs on the CPU, so it's slow: about 25 minutes for an hour of Hebrew on 8 threads. Captions take seconds. It's made for a few channels and a few people, not a whole archive.
+Whisper runs on the CPU, so it's slow: about half an hour for an hour of Hebrew on 8 threads. Captions take seconds. It's made for a few channels and a few people, not a whole archive.
 
 ## How it's built
 

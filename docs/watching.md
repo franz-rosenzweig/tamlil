@@ -40,4 +40,8 @@ There's one link per video, so sharing it again gives the same link with a new t
 
 A whole channel can be exported from the Library too (see [The Library](the-library.md#exporting-a-source)).
 
+## Redo
+
+**Redo** has the video transcribed again with Whisper, in **עברית** (with ivrit.ai's Hebrew model) or **English**, even when it already has captions. It's for a video whose captions are poor, or one that was transcribed in the wrong language. The old transcript stays searchable until the new one is ready, and **Queued** shows next to **Text** until then. A redo goes ahead of the videos waiting in line, and takes about half an hour for an hour of Hebrew.
+
 <sub>Next: [Chat](chat.md)</sub>

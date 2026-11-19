@@ -249,8 +249,9 @@ PICK = """select video.*, source.lang as source_lang, source.date_from as source
 def process_next(db) -> bool:
     v = db.execute(
         PICK + """ where not source.paused and (video.state='new'
-              or (video.state='error' and video.attempts < ? and video.retry_at < ?))
-           order by video.state='error', video.upload_date desc limit 1""",
+              or (video.state='error' and video.attempts < ? and video.retry_at < ?)
+              or (video.redo is not null and video.state != 'error'))
+           order by video.redo is null, video.state='error', video.upload_date desc limit 1""",
         (MAX_ATTEMPTS, time.time()),
     ).fetchone()
     if not v:
@@ -260,7 +261,9 @@ def process_next(db) -> bool:
         _process(db, v, work)
     except Paused:
         log.info("paused partway through %s", v["id"])
-        db.execute("update video set state='new', updated_at=datetime('now') where id=?", (v["id"],))
+        # a redo goes back to its old transcript, which is still there, and waits its turn
+        db.execute("update video set state=case when redo is not null and origin is not null then 'ready' else 'new'"
+                   " end, updated_at=datetime('now') where id=?", (v["id"],))
     except Exception as e:  # noqa: BLE001
         if fetch.blocked(e) or fetch.offline(e):    # the video's fine: it stays as it was, no attempt counted
             db.execute("update video set state=? where id=?", (v["state"], v["id"]))
@@ -278,6 +281,10 @@ def process_next(db) -> bool:
 
 
 def _process(db, v, work):
+    if v["redo"]:                       # someone asked for Whisper, captions or not, in this language
+        _whisper(db, v, work, v["redo"], v["title"] or v["id"])
+        db.execute("update video set redo=null where id=?", (v["id"],))
+        return
     tracks = json.loads(v["tracks"] or "{}")
     if not tracks:
         info = fetch.video_info(v["id"])
@@ -296,10 +303,10 @@ def _process(db, v, work):
             db.execute("update video set state=?, error=null, updated_at=datetime('now') where id=?", (skip, v["id"]))
             return
         v = db.execute(PICK + " where video.id=?", (v["id"],)).fetchone()
-    # With Detect, YouTube's word for the language only picks the captions to try. If it comes to
-    # Whisper, Whisper listens for itself: forcing a wrong language turns the speech into nonsense.
+    # With Detect: the language YouTube's speech recognition heard (one "-orig" track), else the one
+    # it gives the original audio track (fetch.spoken), else Whisper listens and decides.
     detect = v["source_lang"] not in ("he", "en")
-    lang = v["lang"] if detect else v["source_lang"]
+    lang = (fetch.heard(tracks.get("auto", [])) or v["lang"]) if detect else v["source_lang"]
     title = v["title"] or v["id"]
 
     track, lang = fetch.pick_track(lang, tracks.get("manual", []), tracks.get("auto", []))
@@ -312,6 +319,10 @@ def _process(db, v, work):
             save_transcript(db, v["id"], segments, origin, code, lang)
             return
 
+    _whisper(db, v, work, lang, title)
+
+
+def _whisper(db, v, work, lang, title):
     db.execute("update video set state='transcribing', updated_at=datetime('now') where id=?", (v["id"],))
     set_status(db, doing="audio", video=v["id"], title=title)
     audio = fetch.download_audio(v["id"], work)
@@ -328,8 +339,7 @@ def _process(db, v, work):
 
     set_status(db, doing="transcribing", video=v["id"], title=title, progress=0, started=started,
                duration=v["duration"])
-    segments, lang, model = transcribe.transcribe(audio, None if detect else lang, prompt=title,
-                                                  progress=progress)
+    segments, lang, model = transcribe.transcribe(audio, lang, prompt=title, progress=progress)
     save_transcript(db, v["id"], segments, "whisper", model, lang)
     elapsed = time.time() - started
     if v["duration"]:

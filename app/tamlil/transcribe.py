@@ -1,12 +1,27 @@
-"""Speech to timed lines with faster-whisper, on the CPU.
+"""Speech to timed lines with faster-whisper, on the CPU, or on a GPU helper when one is set.
 
 Hebrew goes to ivrit.ai's Hebrew fine-tune; everything else to large-v3-turbo.
 Only one model stays loaded at a time, to keep memory down.
+
+The GPU helper (tools/whisper-gpu) runs this same file on another machine's NVIDIA card. The worker
+sends it the audio and the settings, and the helper refuses the job if its copy of this file differs,
+so both places always produce the same lines. If the helper is off, busy failing or out of date, the
+worker transcribes on its own CPU as before.
 """
 
+import hashlib
+import http.client
+import json
+import logging
+import os
 import re
+from pathlib import Path
+from urllib.parse import urlencode, urlparse
 
 from . import config
+
+log = logging.getLogger("tamlil.transcribe")
+CODE = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 _loaded = {"name": None, "model": None}
 
@@ -23,7 +38,8 @@ def _model(name: str):
 
         _loaded["model"] = None
         _loaded["model"] = WhisperModel(
-            name, device="cpu", compute_type="int8", cpu_threads=config.WHISPER_THREADS
+            name, device=config.WHISPER_DEVICE, compute_type=config.WHISPER_COMPUTE,
+            cpu_threads=config.WHISPER_THREADS,
         )
         _loaded["name"] = name
     return _loaded["model"]
@@ -72,8 +88,58 @@ def detect_language(path, audio=None) -> str | None:
     return "he" if heard in ("he", "iw") else heard
 
 
+class HelperError(Exception):
+    pass
+
+
+def settings() -> dict:
+    """What decides the lines, sent along so the helper works exactly like this worker."""
+    return {"beam": config.WHISPER_BEAM, "model": config.WHISPER_MODEL, "model_he": config.WHISPER_MODEL_HE}
+
+
+def _helper(path, lang, prompt, progress):
+    """Hand the whole job to the GPU helper. Raises HelperError or OSError when it can't do it."""
+    url = urlparse(config.WHISPER_HELPER)
+    query = urlencode({"lang": lang or "", "prompt": prompt[:220], "ext": Path(path).suffix})
+    conn = http.client.HTTPConnection(url.hostname, url.port or 80, timeout=10)
+    try:
+        conn.connect()                  # a helper that's off fails here, in 10 seconds at most
+        conn.sock.settimeout(900)       # then wait as long as a model download or a long piece takes
+        with open(path, "rb") as f:
+            conn.request("POST", "/transcribe?" + query, body=f, headers={
+                "Content-Type": "application/octet-stream",
+                "Content-Length": str(os.path.getsize(path)),
+                "X-Tamlil-Code": CODE,
+                "X-Tamlil-Settings": json.dumps(settings()),
+            })
+        resp = conn.getresponse()
+        if resp.status != 200:
+            raise HelperError(f"{resp.status}: {resp.read(300).decode(errors='replace').strip()}")
+        for raw in resp:
+            msg = json.loads(raw)
+            if "progress" in msg:
+                if progress:
+                    progress(msg["progress"])
+            elif "segments" in msg:
+                return msg["segments"], msg["lang"], msg["model"]
+            elif "error" in msg:
+                raise HelperError(msg["error"])
+        raise HelperError("it stopped without an answer")
+    finally:
+        conn.close()
+
+
 def transcribe(path, lang: str | None, prompt: str = "", progress=None):
     """Return (segments, lang, model_name). progress(fraction) is called as it goes."""
+    if config.WHISPER_HELPER:
+        try:
+            return _helper(path, lang, prompt, progress)
+        except (OSError, http.client.HTTPException, ValueError, KeyError, HelperError) as e:
+            log.warning("GPU helper couldn't take it (%s); transcribing on this CPU", e)
+    return _here(path, lang, prompt, progress)
+
+
+def _here(path, lang: str | None, prompt: str = "", progress=None):
     from faster_whisper.audio import decode_audio
 
     audio = decode_audio(str(path), sampling_rate=SR)

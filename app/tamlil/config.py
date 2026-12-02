@@ -18,6 +18,11 @@ WHISPER_THREADS = int(os.environ.get("WHISPER_THREADS", "8"))
 WHISPER_BEAM = int(os.environ.get("WHISPER_BEAM", "5"))
 WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "large-v3-turbo")
 WHISPER_MODEL_HE = os.environ.get("WHISPER_MODEL_HE", "ivrit-ai/whisper-large-v3-turbo-ct2")
+WHISPER_DEVICE = os.environ.get("WHISPER_DEVICE", "cpu")        # "cuda" on the GPU helper
+WHISPER_COMPUTE = os.environ.get("WHISPER_COMPUTE", "int8")
+# A GPU helper (tools/whisper-gpu) on another machine, e.g. http://100.64.0.2:8765. When it's set the
+# worker hands each Whisper job to it first and only listens on its own CPU when the helper can't.
+WHISPER_HELPER = (os.environ.get("WHISPER_HELPER") or "").rstrip("/")
 
 # Where the player lives. Empty: the stack's Invidious on the same address (the gateway).
 PLAYER_URL = (os.environ.get("PLAYER_URL") or "").rstrip("/")

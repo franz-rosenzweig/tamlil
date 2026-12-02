@@ -31,6 +31,16 @@ docker compose up -d --build
 docker compose logs -f worker
 ```
 
+## A GPU helper
+
+Whisper on a CPU is slow. If you have a machine with an NVIDIA card (CUDA 12; even a 4 GB GTX 1050 Ti does an hour of audio in about six minutes), `tools/whisper-gpu` turns it into a helper. It needs Docker with NVIDIA's container toolkit, and your SSH user in its docker group:
+
+```sh
+tools/whisper-gpu/deploy.sh my-gpu-box 100.64.0.2:8765
+```
+
+That builds the helper there with this repo's `transcribe.py`, publishes it on the address you give (a tailnet address keeps it off the local network), and keeps its models in `~/whisper-gpu/models` on that machine. Then give the worker `WHISPER_HELPER: http://100.64.0.2:8765` in `docker-compose.override.yml` and recreate it. The worker sends each Whisper job there first, with its beam and model names, and does the job itself whenever the helper can't. The helper refuses work from a different `transcribe.py`, so run `deploy.sh` again after changing that file. Its `/health` page says which code it runs and whether it's busy.
+
 ## The tailnet and the outside
 
 The gateway lets in anything from Tailscale's range (100.64.0.0/10) without a sign-in, and tells the app so with a header that it strips from everyone else. Everything else needs a sign-in cookie, checked on every request, except the sign-in pages (`/login`, `/join` and `/api/auth/*`), the static files, and the transcripts someone chose to share (`/s/*` and `/api/shared/*`). To open Tamlil from anywhere, point a tunnel or a proxy at 127.0.0.1:8445 (mine is a Cloudflare tunnel), and set `TAMLIL_URL` to that address.
